@@ -1,12 +1,13 @@
 # Local LALAL.AI v1 stem tools
 
-Two manually invoked command-line tools use the LALAL.AI API v1:
+Three local command-line tools use the LALAL.AI API v1:
 
 - `lalal-stems` — request any supported musical stem, several stems, or all stems.
 - `remake-stems` — run the established four-stage reconstruction workflow.
+- `watch-stems` — optionally watch one local folder and process only new files.
 
-These are local CLI tools, not services or background processes. Audio is uploaded
-to LALAL.AI when a non-dry-run command is executed.
+The first two tools are manually invoked. `watch-stems` is an optional local
+background process. Audio is uploaded to LALAL.AI only when a split is executed.
 
 ## Setup
 
@@ -24,9 +25,10 @@ Do not commit the license key. To make the generic command available from any
 directory, link the executable while the repository remains at a stable path:
 
 ```bash
-chmod +x lalal-stems remake-stems
+chmod +x lalal-stems remake-stems watch-stems
 ln -sf "$(pwd)/lalal-stems" ~/.local/bin/lalal-stems
 ln -sf "$(pwd)/remake-stems" ~/.local/bin/remake-stems
+ln -sf "$(pwd)/watch-stems" ~/.local/bin/watch-stems
 ```
 
 ## Generic `lalal-stems` CLI
@@ -91,6 +93,45 @@ Always check a costly plan with `--dry-run` first.
 Named models are validated before upload. `auto` is recommended because it picks
 the newest model compatible with each stem. A named model fails early when one
 of the requested stems is unsupported.
+
+## Optional local folder watcher
+
+`watch-stems` polls only the direct files in one folder. On first setup, baseline
+the existing library so it is not charged or processed again:
+
+```bash
+watch-stems "/path/to/Reference-tracks" \
+  --output-root "/path/to/Reference-tracks/LALAL-auto-stems" \
+  --state-file "/path/to/Reference-tracks/LALAL-auto-stems/.lalal-watch-state.json" \
+  --env-file "/path/to/stemming/.env" \
+  --stems vocals bass synth \
+  --splitter auto \
+  --initialize-existing
+```
+
+Then run the watcher with the same arguments, omitting
+`--initialize-existing`. It waits until a file has had a stable size and
+modification time across three polls and has been unchanged for at least 30
+seconds. Files are processed sequentially. De-echo is disabled because the
+watcher never passes `--dereverb`.
+
+Each new track starts three billable splits and downloads six files:
+
+```text
+vocals + instrumental
+bass + no_bass
+synth + no_synth
+```
+
+Successful file signatures are recorded in a private, atomic JSON state file.
+An unchanged failed file is logged but not automatically retried, preventing a
+systemic API failure from repeatedly consuming minutes. Change the source file
+or run it manually after fixing the error. If a source is replaced under the
+same name, validated new results safely overwrite that source's prior outputs.
+
+The watcher accepts `--once` for one scan and `--retry-failed` for an explicit
+retry. A macOS LaunchAgent can keep it running after login; keep the license in
+the mode-600 environment file rather than embedding it in the LaunchAgent.
 
 ## Reconstruction `remake-stems` CLI
 
@@ -171,10 +212,11 @@ stage dependencies and uploads the correct intermediate file at each stage.
 ## Validation
 
 ```bash
-python -m py_compile lalal_api.py lalal_stems.py remake_stems.py lalal-stems remake-stems
+python -m py_compile lalal_api.py lalal_stems.py remake_stems.py watch_stems.py lalal-stems remake-stems watch-stems
 python -m unittest discover -s tests -v
 ./lalal-stems --help
 python remake_stems.py --help
+./watch-stems --help
 ```
 
 Authenticated integration tests consume API minutes and upload audio. Run them
